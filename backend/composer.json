@@ -1,0 +1,25 @@
+{
+    "name": "dating-web-app/backend",
+    "description": "RESTful API & Ratchet WebSocket Server for Dating Web App",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.0",
+        "ext-json": "*",
+        "ext-pdo": "*",
+        "ext-pdo_mysql": "*",
+        "cboden/ratchet": "^0.4.4",
+        "cloudinary/cloudinary_php": "^2.14",
+        "firebase/php-jwt": "^7.0",
+        "vlucas/phpdotenv": "^5.6"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "./"
+        }
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true
+    }
+}
