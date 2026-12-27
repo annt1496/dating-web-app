@@ -28,6 +28,7 @@ error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED);
 
 $host = Env::get('WS_HOST', '0.0.0.0') ?: '0.0.0.0';
 $port = Env::getInt('WS_PORT', 8080);
+$logFile = dirname(__DIR__) . '/storage/logs/ws.log';
 
 try {
     $server = IoServer::factory(
@@ -40,10 +41,13 @@ try {
         $host
     );
 } catch (Throwable $e) {
-    fwrite(STDERR, "[WebSocket] Không thể khởi động tại {$host}:{$port} — {$e->getMessage()}\n");
+    $errMsg = "[WebSocket] Không thể khởi động tại {$host}:{$port} — {$e->getMessage()}";
+    @file_put_contents($logFile, '[' . date('Y-m-d H:i:s') . '] [ERROR] ' . $errMsg . PHP_EOL, FILE_APPEND | LOCK_EX);
+    fwrite(STDERR, $errMsg . "\n");
     fwrite(STDERR, "[WebSocket] Kiểm tra cổng {$port} có đang bị chương trình khác chiếm không (WS_PORT trong backend/.env).\n");
     exit(1);
 }
 
+@file_put_contents($logFile, '[' . date('Y-m-d H:i:s') . "] [INFO] Ratchet Chat Server started on ws://{$host}:{$port}" . PHP_EOL, FILE_APPEND | LOCK_EX);
 echo "[WebSocket] Ratchet Chat Server đang lắng nghe tại ws://{$host}:{$port}\n";
 $server->run();
