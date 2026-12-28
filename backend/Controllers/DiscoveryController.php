@@ -5,26 +5,58 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Repositories\MatchRepository;
+use App\Services\DiscoveryService;
 use App\Utils\ApiException;
 use App\Utils\Request;
 use App\Utils\Response;
 
 /**
  * Discovery, Swipes & Matches endpoints.
- * Phụ trách: TV3 (xem docs/TASKS.md). `GET /matches` đã chạy thật, các endpoint còn lại trả 501 cho tới khi hoàn thiện.
+ * Phụ trách: TV3 (xem docs/TASKS.md).
+ * `GET /discovery`, `POST /swipes`, `GET /matches` đã hoàn thiện; `DELETE /matches/{matchId}` thuộc Sprint 2 (DATE-20).
  */
 class DiscoveryController
 {
-    /** GET /discovery — TODO TV3 (tạo DiscoveryService + DiscoveryRepository) */
-    public function candidates(array $params, array $authUser): void
+    private DiscoveryService $discoveryService;
+
+    public function __construct(?DiscoveryService $discoveryService = null)
     {
-        throw ApiException::notImplemented('GET /discovery', 'TV3');
+        $this->discoveryService = $discoveryService ?? new DiscoveryService();
     }
 
-    /** POST /swipes — TODO TV3 (transaction upsert swipes + tạo matches khi like 2 chiều) */
+    /** GET /discovery (DATE-8) */
+    public function candidates(array $params, array $authUser): void
+    {
+        if (isset($_GET['gender']) && !is_string($_GET['gender'])) {
+            throw new ApiException('BAD_REQUEST', 'Tham số gender phải là chuỗi', 400);
+        }
+        if (isset($_GET['city']) && !is_string($_GET['city'])) {
+            throw new ApiException('BAD_REQUEST', 'Tham số city phải là chuỗi', 400);
+        }
+
+        $queryParams = [
+            'min_age' => Request::queryInt('min_age'),
+            'max_age' => Request::queryInt('max_age'),
+            'gender' => isset($_GET['gender']) ? $_GET['gender'] : null,
+            'city' => isset($_GET['city']) ? $_GET['city'] : null,
+            'limit' => Request::queryInt('limit', 20, 1, 50),
+        ];
+
+        $data = $this->discoveryService->getCandidates((int) $authUser['user_id'], $queryParams);
+        Response::success($data, 'Lấy danh sách gợi ý thành công');
+    }
+
+    /** POST /swipes (DATE-9) */
     public function swipe(array $params, array $authUser): void
     {
-        throw ApiException::notImplemented('POST /swipes', 'TV3');
+        $input = Request::jsonBody();
+        $result = $this->discoveryService->swipe((int) $authUser['user_id'], $input);
+
+        $message = $result['matched']
+            ? 'Chúc mừng! Bạn đã có một Match mới'
+            : 'Đã ghi nhận lượt tương tác';
+
+        Response::success($result, $message);
     }
 
     /** GET /matches */

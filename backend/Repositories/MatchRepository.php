@@ -98,6 +98,59 @@ class MatchRepository
         return $row !== false ? $row : null;
     }
 
+    /**
+     * Tìm bản ghi match giữa 2 user theo quy ước chuẩn user_one_id < user_two_id.
+     */
+    public function findByPair(int $userA, int $userB): ?array
+    {
+        $userOne = min($userA, $userB);
+        $userTwo = max($userA, $userB);
+
+        $stmt = $this->db->prepare(
+            'SELECT id, user_one_id, user_two_id, status, matched_at
+             FROM matches
+             WHERE user_one_id = :user_one_id
+               AND user_two_id = :user_two_id
+             LIMIT 1'
+        );
+        $stmt->bindValue(':user_one_id', $userOne, PDO::PARAM_INT);
+        $stmt->bindValue(':user_two_id', $userTwo, PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch();
+
+        return $row !== false ? $row : null;
+    }
+
+    /**
+     * Tạo mới hoặc kích hoạt lại bản ghi match (nếu trước đó đang 'unmatched').
+     * Luôn chuẩn hóa user_one_id = LEAST(a, b), user_two_id = GREATEST(a, b).
+     * Lưu ý: Không tự mở transaction để có thể chạy bên trong transaction của DiscoveryService::swipe().
+     */
+    public function createOrReactivateMatch(int $userA, int $userB): array
+    {
+        $userOne = min($userA, $userB);
+        $userTwo = max($userA, $userB);
+
+        // Thứ tự gán cột quan trọng: cập nhật matched_at trước khi đổi status -> giữ nguyên matched_at nếu đã active.
+        $stmt = $this->db->prepare(
+            "INSERT INTO matches (user_one_id, user_two_id, status, matched_at)
+             VALUES (:user_one_id, :user_two_id, 'active', NOW())
+             ON DUPLICATE KEY UPDATE
+                matched_at = IF(status = 'unmatched', NOW(), matched_at),
+                status = 'active'"
+        );
+        $stmt->bindValue(':user_one_id', $userOne, PDO::PARAM_INT);
+        $stmt->bindValue(':user_two_id', $userTwo, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $match = $this->findByPair($userOne, $userTwo);
+        if ($match === null) {
+            throw new \RuntimeException('Không thể khởi tạo hoặc truy xuất bản ghi match');
+        }
+
+        return $match;
+    }
+
     private static function formatMatchRow(array $row): array
     {
         return [
