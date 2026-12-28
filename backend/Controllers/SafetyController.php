@@ -4,37 +4,49 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Utils\ApiException;
+use App\Services\SafetyService;
 use App\Utils\Request;
+use App\Utils\Response;
 
 /**
- * Safety endpoints for blocking and reporting users.
- * Phụ trách: TV1 (xem docs/TASKS.md) — tạo SafetyService + SafetyRepository.
+ * Safety endpoints for blocking and reporting users (DATE-2, DATE-3).
+ * Phụ trách: TV1.
  */
 class SafetyController
 {
-    /** GET /blocks */
+    private SafetyService $safetyService;
+
+    public function __construct()
+    {
+        $this->safetyService = new SafetyService();
+    }
+
+    /** GET /api/v1/blocks */
     public function listBlocks(array $params, array $authUser): void
     {
-        throw ApiException::notImplemented('GET /blocks', 'TV1');
+        $result = $this->safetyService->listBlocks((int) $authUser['user_id']);
+        Response::success($result, 'Lấy danh sách người dùng đã chặn thành công');
     }
 
-    /** POST /blocks — insert blocks + chuyển match giữa 2 người sang 'unmatched' trong 1 transaction */
+    /** POST /api/v1/blocks */
     public function blockUser(array $params, array $authUser): void
     {
-        throw ApiException::notImplemented('POST /blocks', 'TV1');
+        $result = $this->safetyService->blockUser((int) $authUser['user_id'], Request::jsonBody());
+        Response::success($result, 'Đã chặn người dùng thành công', 201);
     }
 
-    /** DELETE /blocks/{blockedId} */
+    /** DELETE /api/v1/blocks/{blockedId} */
     public function unblockUser(array $params, array $authUser): void
     {
-        Request::routeId($params, 'blockedId');
-        throw ApiException::notImplemented('DELETE /blocks/{blockedId}', 'TV1');
+        $blockedId = Request::routeId($params, 'blockedId');
+        $result = $this->safetyService->unblockUser((int) $authUser['user_id'], $blockedId);
+        Response::success($result, 'Đã bỏ chặn người dùng thành công');
     }
 
-    /** POST /reports */
+    /** POST /api/v1/reports */
     public function reportUser(array $params, array $authUser): void
     {
-        throw ApiException::notImplemented('POST /reports', 'TV1');
+        $result = $this->safetyService->reportUser((int) $authUser['user_id'], Request::jsonBody());
+        Response::success($result, 'Đã gửi tố cáo vi phạm thành công', 201);
     }
 }
