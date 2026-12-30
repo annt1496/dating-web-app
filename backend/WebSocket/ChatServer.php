@@ -29,12 +29,14 @@ class ChatServer implements MessageComponentInterface
     private JwtService $jwtService;
     private MatchRepository $matchRepo;
     private MessageRepository $messageRepo;
+    private string $logFile;
 
     public function __construct()
     {
         $this->jwtService = new JwtService();
         $this->matchRepo = new MatchRepository();
         $this->messageRepo = new MessageRepository();
+        $this->logFile = dirname(__DIR__) . '/storage/logs/ws.log';
     }
 
     public function onOpen(ConnectionInterface $conn): void
@@ -63,11 +65,16 @@ class ChatServer implements MessageComponentInterface
             $this->connUserMap[$resourceId] = $userId;
             $this->userConnections[$userId][$resourceId] = $conn;
 
+            $this->ensureDatabaseConnection();
+            $this->messageRepo->touchLastActive($userId);
+            $this->writeLog('INFO', "User #{$userId} connected (conn #{$resourceId})");
+
             $this->sendEvent($conn, 'auth:connected', [
                 'user_id' => $userId,
                 'connected_at' => date(DATE_ATOM),
             ]);
         } catch (Throwable) {
+            $this->writeLog('WARN', "Unauthorized WebSocket connection rejected (conn #{$conn->resourceId})");
             $this->sendEvent($conn, 'error', [
                 'code' => 'UNAUTHORIZED',
                 'message' => 'Token WebSocket không hợp lệ hoặc đã hết hạn',
@@ -125,6 +132,7 @@ class ChatServer implements MessageComponentInterface
             }
         } catch (Throwable $e) {
             // Không để 1 lỗi đơn lẻ làm đóng kết nối của người dùng hoặc crash server
+            $this->writeLog('ERROR', "Event {$event} failed for user #{$userId}: {$e->getMessage()}");
             fwrite(STDERR, '[WebSocket] Lỗi xử lý sự kiện ' . $event . ': ' . $e->getMessage() . PHP_EOL);
             $this->sendEvent($from, 'error', [
                 'code' => 'INTERNAL_SERVER_ERROR',
@@ -151,12 +159,14 @@ class ChatServer implements MessageComponentInterface
             if (empty($this->userConnections[$userId])) {
                 unset($this->userConnections[$userId]);
             }
+            $this->writeLog('INFO', "User #{$userId} disconnected (conn #{$resourceId})");
         }
         unset($this->connUserMap[$resourceId]);
     }
 
     public function onError(ConnectionInterface $conn, \Exception $e): void
     {
+        $this->writeLog('ERROR', "Connection error (conn #{$conn->resourceId}): {$e->getMessage()}");
         fwrite(STDERR, "[WebSocket Error] {$e->getMessage()}\n");
         $conn->close();
     }
@@ -189,6 +199,19 @@ class ChatServer implements MessageComponentInterface
             return;
         }
 
+        $partnerId = ((int) $match['user_one_id'] === $senderId)
+            ? (int) $match['user_two_id']
+            : (int) $match['user_one_id'];
+
+        if ($this->messageRepo->isBlockedBetween($senderId, $partnerId)) {
+            $this->writeLog('WARN', "Blocked chat:send attempt from user #{$senderId} to user #{$partnerId} in match #{$matchId}");
+            $this->sendEvent($from, 'error', [
+                'code' => 'FORBIDDEN',
+                'message' => 'Không thể gửi tin nhắn vì một trong hai người đã chặn nhau',
+            ]);
+            return;
+        }
+
         if (mb_strlen($content) > 2000) {
             $this->sendEvent($from, 'error', [
                 'code' => 'VALIDATION_ERROR',
@@ -198,13 +221,10 @@ class ChatServer implements MessageComponentInterface
         }
 
         $savedMessage = $this->messageRepo->create($matchId, $senderId, $content, $messageType);
+        $this->messageRepo->touchLastActive($senderId);
         if ($clientTempId !== null) {
             $savedMessage['client_temp_id'] = $clientTempId;
         }
-
-        $partnerId = ((int) $match['user_one_id'] === $senderId)
-            ? (int) $match['user_two_id']
-            : (int) $match['user_one_id'];
 
         // Broadcast to both sender (all open tabs) and partner
         $this->sendToUser($senderId, 'chat:message', $savedMessage);
@@ -268,5 +288,16 @@ class ChatServer implements MessageComponentInterface
             'event' => $event,
             'payload' => $payload,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    }
+
+    private function writeLog(string $level, string $message): void
+    {
+        $dir = dirname($this->logFile);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+
+        $line = sprintf("[%s] [%s] %s%s", date('Y-m-d H:i:s'), $level, $message, PHP_EOL);
+        @file_put_contents($this->logFile, $line, FILE_APPEND | LOCK_EX);
     }
 }

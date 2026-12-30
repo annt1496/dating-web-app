@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Repositories\MatchRepository;
 use App\Repositories\MessageRepository;
+use App\Services\ChatService;
 use App\Utils\ApiException;
 use App\Utils\Request;
 use App\Utils\Response;
@@ -42,11 +43,14 @@ class ChatController
         Response::success(['updated_count' => $updatedCount], 'Đã đánh dấu tin nhắn đã đọc');
     }
 
-    /** POST /matches/{matchId}/messages — TODO TV5 (fallback REST khi WebSocket không khả dụng) */
+    /** POST /matches/{matchId}/messages — fallback REST khi WebSocket không khả dụng hoặc gửi ảnh */
     public function sendMessage(array $params, array $authUser): void
     {
-        Request::routeId($params, 'matchId');
-        throw ApiException::notImplemented('POST /matches/{matchId}/messages', 'TV5');
+        $matchId = Request::routeId($params, 'matchId');
+        $body = Request::jsonBody();
+
+        $message = (new ChatService())->sendMessage($matchId, (int) $authUser['user_id'], $body);
+        Response::success(['message' => $message], 'Gửi tin nhắn thành công', 201);
     }
 
     private function assertMember(int $matchId, int $userId): void

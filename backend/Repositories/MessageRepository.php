@@ -92,6 +92,33 @@ class MessageRepository
         return $stmt->rowCount();
     }
 
+    /** Kiểm tra 2 user có đang chặn nhau (2 chiều) trong bảng blocks hay không. */
+    public function isBlockedBetween(int $userA, int $userB): bool
+    {
+        $stmt = $this->db->prepare(
+            'SELECT 1
+             FROM blocks
+             WHERE (blocker_id = :a1 AND blocked_id = :b1)
+                OR (blocker_id = :b2 AND blocked_id = :a2)
+             LIMIT 1'
+        );
+        $stmt->execute([
+            'a1' => $userA,
+            'b1' => $userB,
+            'b2' => $userB,
+            'a2' => $userA,
+        ]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /** Cập nhật thời điểm hoạt động gần nhất của user. */
+    public function touchLastActive(int $userId): void
+    {
+        $stmt = $this->db->prepare('UPDATE users SET last_active_at = NOW() WHERE id = :id');
+        $stmt->execute(['id' => $userId]);
+    }
+
     public static function normalize(array $row): array
     {
         return [
