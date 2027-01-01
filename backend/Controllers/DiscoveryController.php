@@ -13,7 +13,7 @@ use App\Utils\Response;
 /**
  * Discovery, Swipes & Matches endpoints.
  * Phụ trách: TV3 (xem docs/TASKS.md).
- * `GET /discovery`, `POST /swipes`, `GET /matches` đã hoàn thiện; `DELETE /matches/{matchId}` thuộc Sprint 2 (DATE-20).
+ * `GET /discovery`, `POST /swipes`, `GET /matches`, `DELETE /matches/{matchId}` đã hoàn thiện.
  */
 class DiscoveryController
 {
@@ -24,7 +24,7 @@ class DiscoveryController
         $this->discoveryService = $discoveryService ?? new DiscoveryService();
     }
 
-    /** GET /discovery (DATE-8) */
+    /** GET /discovery (DATE-8, DATE-21) */
     public function candidates(array $params, array $authUser): void
     {
         if (isset($_GET['gender']) && !is_string($_GET['gender'])) {
@@ -39,6 +39,7 @@ class DiscoveryController
             'max_age' => Request::queryInt('max_age'),
             'gender' => isset($_GET['gender']) ? $_GET['gender'] : null,
             'city' => isset($_GET['city']) ? $_GET['city'] : null,
+            'max_distance_km' => Request::queryInt('max_distance_km'),
             'limit' => Request::queryInt('limit', 20, 1, 50),
         ];
 
@@ -66,10 +67,11 @@ class DiscoveryController
         Response::success(['matches' => $matches], 'Lấy danh sách match thành công');
     }
 
-    /** DELETE /matches/{matchId} — TODO TV3 (status = 'unmatched') */
+    /** DELETE /matches/{matchId} (DATE-20) */
     public function unmatch(array $params, array $authUser): void
     {
-        Request::routeId($params, 'matchId');
-        throw ApiException::notImplemented('DELETE /matches/{matchId}', 'TV3');
+        $matchId = Request::routeId($params, 'matchId');
+        $result = $this->discoveryService->unmatch((int) $authUser['user_id'], $matchId);
+        Response::success($result, 'Đã hủy kết đôi thành công');
     }
 }

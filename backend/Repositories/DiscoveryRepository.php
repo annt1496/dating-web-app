@@ -67,7 +67,7 @@ class DiscoveryRepository
      *   max_birth_date: string,
      *   gender: ?string,
      *   city: ?string,
-     *   limit: int
+     *   pool_limit: int
      * } $filters
      */
     public function findCandidates(int $currentUserId, array $filters): array
@@ -111,6 +111,7 @@ class DiscoveryRepository
 
         $sql = 'SELECT
                     u.id AS user_id,
+                    u.last_active_at,
                     p.display_name,
                     p.birth_date,
                     p.gender,
@@ -130,7 +131,7 @@ class DiscoveryRepository
         foreach ($bindings as $param => [$value, $type]) {
             $stmt->bindValue(':' . $param, $value, $type);
         }
-        $stmt->bindValue(':limit', max(1, min(50, (int) $filters['limit'])), PDO::PARAM_INT);
+        $stmt->bindValue(':limit', max(1, min(500, (int) $filters['pool_limit'])), PDO::PARAM_INT);
         $stmt->execute();
 
         return $stmt->fetchAll();

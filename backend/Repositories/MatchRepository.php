@@ -77,6 +77,22 @@ class MatchRepository
         return array_map([self::class, 'formatMatchRow'], $stmt->fetchAll());
     }
 
+    /** Trả về row match theo id (mọi trạng thái), hoặc null nếu không tồn tại. */
+    public function findById(int $matchId): ?array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT id, user_one_id, user_two_id, status, matched_at
+             FROM matches
+             WHERE id = :match_id
+             LIMIT 1'
+        );
+        $stmt->bindValue(':match_id', $matchId, PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch();
+
+        return $row !== false ? $row : null;
+    }
+
     /** Trả về row match nếu user là thành viên của match đang active, ngược lại null. */
     public function isUserInActiveMatch(int $matchId, int $userId): ?array
     {
@@ -96,6 +112,26 @@ class MatchRepository
         $row = $stmt->fetch();
 
         return $row !== false ? $row : null;
+    }
+
+    /**
+     * Hủy kết đôi (chuyển status sang 'unmatched') nếu user thuộc match đang active.
+     */
+    public function unmatch(int $matchId, int $userId): bool
+    {
+        $stmt = $this->db->prepare(
+            "UPDATE matches
+             SET status = 'unmatched'
+             WHERE id = :match_id
+               AND status = 'active'
+               AND (user_one_id = :uid_one OR user_two_id = :uid_two)"
+        );
+        $stmt->bindValue(':match_id', $matchId, PDO::PARAM_INT);
+        $stmt->bindValue(':uid_one', $userId, PDO::PARAM_INT);
+        $stmt->bindValue(':uid_two', $userId, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return $stmt->rowCount() > 0;
     }
 
     /**
