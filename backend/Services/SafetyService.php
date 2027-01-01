@@ -9,7 +9,7 @@ use App\Utils\ApiException;
 use PDOException;
 
 /**
- * Business logic & validation for user Blocking and Reporting (DATE-2, DATE-3).
+ * Business logic & validation for user Blocking, Reporting & Admin Moderation (DATE-2, DATE-3, DATE-17).
  * Phụ trách: TV1.
  */
 class SafetyService
@@ -20,6 +20,13 @@ class SafetyService
         'fake_profile',
         'inappropriate_content',
         'other',
+    ];
+
+    public const REPORT_STATUSES = [
+        'pending',
+        'reviewed',
+        'resolved',
+        'dismissed',
     ];
 
     private const MAX_BLOCK_REASON_LENGTH = 255;
@@ -145,5 +152,81 @@ class SafetyService
         return [
             'report' => $report,
         ];
+    }
+
+    /**
+     * Lấy danh sách tố cáo cho Admin (DATE-17).
+     * Hỗ trợ lọc tùy chọn theo status (pending | reviewed | resolved | dismissed).
+     */
+    public function listReportsForAdmin(int $adminUserId, ?string $status = null, int $limit = 50, int $offset = 0): array
+    {
+        $this->assertActiveAdminInDb($adminUserId);
+
+        $normalizedStatus = null;
+        if ($status !== null && trim($status) !== '') {
+            $normalizedStatus = trim($status);
+            if (!in_array($normalizedStatus, self::REPORT_STATUSES, true)) {
+                throw new ApiException(
+                    'VALIDATION_ERROR',
+                    'Tham số lọc status không hợp lệ',
+                    422,
+                    ['status' => 'Trạng thái phải là một trong: ' . implode(', ', self::REPORT_STATUSES)]
+                );
+            }
+        }
+
+        return [
+            'reports' => $this->safetyRepo->listReportsForAdmin($normalizedStatus, $limit, $offset),
+            'summary' => $this->safetyRepo->getReportStatusSummary(),
+        ];
+    }
+
+    /**
+     * Admin duyệt trạng thái tố cáo và tùy chọn khóa tài khoản vi phạm (DATE-17).
+     */
+    public function updateReportByAdmin(int $adminUserId, int $reportId, array $input): array
+    {
+        $this->assertActiveAdminInDb($adminUserId);
+
+        $errors = [];
+
+        $status = is_string($input['status'] ?? null) ? trim($input['status']) : '';
+        if ($status === '' || !in_array($status, self::REPORT_STATUSES, true)) {
+            $errors['status'] = 'Trạng thái xử lý phải là một trong: ' . implode(', ', self::REPORT_STATUSES);
+        }
+
+        $lockUser = false;
+        if (array_key_exists('lock_user', $input)) {
+            if (!is_bool($input['lock_user'])) {
+                $errors['lock_user'] = 'lock_user phải là kiểu boolean (true hoặc false)';
+            } else {
+                $lockUser = $input['lock_user'];
+            }
+        }
+
+        if ($errors !== []) {
+            throw new ApiException('VALIDATION_ERROR', 'Dữ liệu xử lý tố cáo không hợp lệ', 422, $errors);
+        }
+
+        $existingReport = $this->safetyRepo->findAdminReportById($reportId);
+        if ($existingReport === null) {
+            throw new ApiException('NOT_FOUND', 'Không tìm thấy đơn tố cáo này', 404);
+        }
+
+        $reportedUserId = (int) $existingReport['reported']['user_id'];
+        $reportedRole = (string) ($existingReport['reported']['role'] ?? 'user');
+
+        if ($lockUser && ($reportedRole === 'admin' || $reportedUserId === $adminUserId)) {
+            throw new ApiException('FORBIDDEN', 'Không thể khóa tài khoản quản trị viên', 403);
+        }
+
+        return $this->safetyRepo->updateReportStatusAndLockUser($reportId, $reportedUserId, $status, $lockUser);
+    }
+
+    private function assertActiveAdminInDb(int $adminUserId): void
+    {
+        if (!$this->safetyRepo->isActiveAdmin($adminUserId)) {
+            throw new ApiException('FORBIDDEN', 'Tài khoản quản trị không hợp lệ hoặc đã bị khóa', 403);
+        }
     }
 }
