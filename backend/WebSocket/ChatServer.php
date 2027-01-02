@@ -265,11 +265,15 @@ class ChatServer implements MessageComponentInterface
             ? (int) $match['user_two_id']
             : (int) $match['user_one_id'];
 
-        $this->sendToUser($partnerId, 'chat:read_receipt', [
+        $receiptPayload = [
             'match_id' => $matchId,
             'reader_id' => $readerId,
             'read_at' => date(DATE_ATOM),
-        ]);
+        ];
+
+        // Đồng bộ trạng thái đã xem tới cả đối phương và các tab khác của chính người đọc
+        $this->sendToUser($partnerId, 'chat:read_receipt', $receiptPayload);
+        $this->sendToUser($readerId, 'chat:read_receipt', $receiptPayload);
     }
 
     private function sendToUser(int $userId, string $event, array $payload): void

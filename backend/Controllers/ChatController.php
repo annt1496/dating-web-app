@@ -43,13 +43,20 @@ class ChatController
         Response::success(['updated_count' => $updatedCount], 'Đã đánh dấu tin nhắn đã đọc');
     }
 
-    /** POST /matches/{matchId}/messages — fallback REST khi WebSocket không khả dụng hoặc gửi ảnh */
+    /** POST /matches/{matchId}/messages — fallback REST hoặc upload ảnh chat (multipart/form-data) */
     public function sendMessage(array $params, array $authUser): void
     {
         $matchId = Request::routeId($params, 'matchId');
-        $body = Request::jsonBody();
+        $userId = (int) $authUser['user_id'];
+        $chatService = new ChatService();
 
-        $message = (new ChatService())->sendMessage($matchId, (int) $authUser['user_id'], $body);
+        $file = $_FILES['image'] ?? $_FILES['photo'] ?? null;
+        if (is_array($file)) {
+            $message = $chatService->sendImageMessage($matchId, $userId, $file);
+        } else {
+            $message = $chatService->sendMessage($matchId, $userId, Request::jsonBody());
+        }
+
         Response::success(['message' => $message], 'Gửi tin nhắn thành công', 201);
     }
 
